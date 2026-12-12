@@ -31,14 +31,47 @@
 <script>
 // Direcciones oficiales verificadas (ver CAMBIOS.md, Fase 5)
 const EMISORAS = {
-  melodia: { nombre: "Melodía", url: "https://r90.letio.com/io/?gs=7000&gsm=7000&type=tunein.m3u8" },
+  // Melodía: dirección publicada en TuneIn. Chrome no la reconoce como HLS
+  // (no termina en .m3u8), por eso se reproduce con hls.js.
+  melodia: { nombre: "Melodía", url: "https://r90.letio.com/io/?gs=7000&gsm=7000&type=tunein.m3u8", hls: true },
   lafm:    { nombre: "La FM", url: "https://mdstrm.com/audio/632c9b23d1dcd7027f32f7fe/live.m3u8" },
   blu:     { nombre: "Blue Radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/BLURADIO_LD.mp3" },
   besame:  { nombre: "Bésame", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/BESAME_BOGOTA.mp3" }
 };
 const audio = document.getElementById("audio");
 const estado = document.getElementById("estado");
-let actual = null, reintentos = 0;
+let actual = null, reintentos = 0, hls = null;
+
+// hls.js (copia local) se carga solo la primera vez que se toca Melodía
+let cargaHls = null;
+function cargarHls() {
+  if (!cargaHls) cargaHls = new Promise((ok, falla) => {
+    const s = document.createElement("script");
+    s.src = "hls.light.min.js"; s.onload = ok; s.onerror = falla;
+    document.head.appendChild(s);
+  });
+  return cargaHls;
+}
+
+function soltarHls() { if (hls) { hls.destroy(); hls = null; } }
+
+// Pone la dirección de la emisora en el reproductor y la hace sonar
+function conectar(id) {
+  soltarHls();
+  const e = EMISORAS[id];
+  if (!e.hls) {
+    audio.src = e.url;
+    return audio.play();
+  }
+  return cargarHls().then(() => {
+    if (actual !== id) return;
+    hls = new Hls({ liveSyncDurationCount: 3 });
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) reintentar(); });
+    hls.loadSource(e.url);
+    hls.attachMedia(audio);
+    return audio.play();
+  });
+}
 
 function marcar() {
   document.querySelectorAll("button[data-id]").forEach(b =>
@@ -48,8 +81,7 @@ function marcar() {
 function sonar(id) {
   actual = id; reintentos = 0; marcar();
   estado.textContent = "Conectando " + EMISORAS[id].nombre + "…";
-  audio.src = EMISORAS[id].url;
-  audio.play().catch(() => { estado.textContent = "Toque " + EMISORAS[id].nombre; });
+  conectar(id).catch(() => { estado.textContent = "Toque " + EMISORAS[id].nombre; });
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: EMISORAS[id].nombre, artist: "Radio" });
   }
@@ -57,6 +89,7 @@ function sonar(id) {
 
 function parar() {
   actual = null; marcar();
+  soltarHls();
   audio.pause(); audio.removeAttribute("src"); audio.load();
   estado.textContent = "Toque una emisora";
 }
@@ -78,7 +111,7 @@ function reintentar() {
   }
   reintentos++;
   estado.textContent = "Reconectando…";
-  setTimeout(() => { if (actual) { audio.src = EMISORAS[actual].url; audio.play().catch(() => {}); } }, 3000);
+  setTimeout(() => { if (actual) conectar(actual).catch(() => {}); }, 3000);
 }
 audio.addEventListener("error", reintentar);
 audio.addEventListener("ended", reintentar);
