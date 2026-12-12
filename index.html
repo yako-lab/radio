@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>Radio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  /* Página mínima: sin frameworks, letra grande, botones que ocupan todo el ancho */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: #fff;
+    font-family: system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; padding: 12px; gap: 12px; }
+  #estado { font-size: 1.6rem; text-align: center; min-height: 2.2em; margin: 4px 0; }
+  button { flex: 1; width: 100%; border: 0; border-radius: 18px; color: #fff;
+    font-size: 2.2rem; font-weight: 700; min-height: 90px; }
+  button.activa { outline: 8px solid #fff; outline-offset: -8px; }
+  #parar { background: #444; flex: 0.8; }
+</style>
+</head>
+<body>
+<div id="estado">Toque una emisora</div>
+<button data-id="melodia" style="background:#c2410c">Melodía</button>
+<button data-id="lafm" style="background:#1d4ed8">La FM</button>
+<button data-id="blu" style="background:#0f766e">Blue Radio</button>
+<button data-id="besame" style="background:#be123c">Bésame</button>
+<button id="parar">PARAR</button>
+<audio id="audio" preload="none"></audio>
+<script>
+// Direcciones oficiales verificadas (ver CAMBIOS.md, Fase 5)
+const EMISORAS = {
+  melodia: { nombre: "Melodía", url: "https://r90.letio.com/io/?gs=7000&gsm=7000&type=tunein.m3u8" },
+  lafm:    { nombre: "La FM", url: "https://mdstrm.com/audio/632c9b23d1dcd7027f32f7fe/live.m3u8" },
+  blu:     { nombre: "Blue Radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/BLURADIO_LD.mp3" },
+  besame:  { nombre: "Bésame", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/BESAME_BOGOTA.mp3" }
+};
+const audio = document.getElementById("audio");
+const estado = document.getElementById("estado");
+let actual = null, reintentos = 0;
+
+function marcar() {
+  document.querySelectorAll("button[data-id]").forEach(b =>
+    b.classList.toggle("activa", b.dataset.id === actual));
+}
+
+function sonar(id) {
+  actual = id; reintentos = 0; marcar();
+  estado.textContent = "Conectando " + EMISORAS[id].nombre + "…";
+  audio.src = EMISORAS[id].url;
+  audio.play().catch(() => { estado.textContent = "Toque " + EMISORAS[id].nombre; });
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: EMISORAS[id].nombre, artist: "Radio" });
+  }
+}
+
+function parar() {
+  actual = null; marcar();
+  audio.pause(); audio.removeAttribute("src"); audio.load();
+  estado.textContent = "Toque una emisora";
+}
+
+document.querySelectorAll("button[data-id]").forEach(b =>
+  b.addEventListener("click", () => sonar(b.dataset.id)));
+document.getElementById("parar").addEventListener("click", parar);
+
+audio.addEventListener("playing", () => {
+  reintentos = 0;
+  estado.textContent = "Sonando: " + EMISORAS[actual].nombre;
+});
+
+// Si se corta la señal, reintenta solo (hasta 5 veces seguidas)
+function reintentar() {
+  if (!actual || reintentos >= 5) {
+    if (actual) estado.textContent = "Sin señal. Toque de nuevo";
+    return;
+  }
+  reintentos++;
+  estado.textContent = "Reconectando…";
+  setTimeout(() => { if (actual) { audio.src = EMISORAS[actual].url; audio.play().catch(() => {}); } }, 3000);
+}
+audio.addEventListener("error", reintentar);
+audio.addEventListener("ended", reintentar);
+
+// Si la dirección trae ?e=melodia (u otra), intenta sonar al abrir
+const pedida = new URLSearchParams(location.search).get("e");
+if (pedida && EMISORAS[pedida]) sonar(pedida);
+</script>
+</body>
+</html>
